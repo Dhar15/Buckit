@@ -1,0 +1,91 @@
+# =========================
+# Android / Gradle
+# =========================
+*.apk
+*.ap_
+*.aab
+*.dex
+
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Gradle
+.gradle/
+gradle-app.setting
+local.properties
+
+# =========================
+# Android Studio / IntelliJ
+# =========================
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Navigation editor
+.navigation/
+
+# Keystore
+*.jks
+*.keystore
+
+# Logs
+*.log
+
+# =========================
+# Kotlin
+# =========================
+.kotlin/
+
+# =========================
+# Generated files
+# =========================
+bin/
+gen/
+out/
+
+# =========================
+# OS files
+# =========================
+.DS_Store
+Thumbs.db
+
+# =========================
+# Firebase / Google Services
+# =========================
+# Uncomment if you don't want to commit these
+# google-services.json
+# app/google-services.json
+
+# =========================
+# Secrets
+# =========================
+.env
+.env.*
+*.env
+
+# API Keys
+apikey.properties
+keys.properties
+secret.properties
+
+# =========================
+# Signing configs
+# =========================
+signing.properties
+
+# =========================
+# Temporary files
+# =========================
+*.tmp
+*.temp
+*.orig
+*.swp
+
+# =========================
+# Profiling
+# =========================
+*.hprof

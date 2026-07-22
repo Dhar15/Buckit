@@ -1,0 +1,414 @@
+package com.buckit.ui.screens
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.buckit.data.repository.BuckitRepository
+import com.buckit.domain.model.*
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.*
+import javax.inject.Inject
+import android.content.Intent
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.ui.platform.LocalContext
+import com.buckit.ui.theme.BuckitTokens
+import androidx.compose.ui.graphics.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.draw.*
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import com.buckit.service.EXTRA_PENDING_TX_ID
+import com.buckit.service.EXTRA_BANK_ACCOUNT_ID
+
+// ─── ViewModel ────────────────────────────────────────────────────────────────
+
+data class HomeUiState(
+    val account: BankAccount? = null,
+    val wallets: List<Wallet> = emptyList(),
+    val pendingCount: Int = 0,
+    val firstPendingId: Long? = null
+) {
+    val totalAllocated: Long get() = wallets.sumOf { it.balance }
+}
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(private val repository: BuckitRepository) : ViewModel() {
+
+    private val bankAccountId = MutableStateFlow(0L)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state: StateFlow<HomeUiState> = bankAccountId
+        .filter { it > 0 }
+        .flatMapLatest { id ->
+            combine(
+                repository.getWallets(id),
+                repository.getPendingTransactions(),
+                repository.getAllAccounts()
+            ) { wallets, pending, accounts ->
+                HomeUiState(
+                    account = accounts.find {it.id == id},
+                    wallets = wallets,
+                    pendingCount = pending.size,
+                    firstPendingId = pending.firstOrNull()?.id
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
+
+    fun init(id: Long) { bankAccountId.value = id }
+}
+
+// ─── Composable ───────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    bankAccountId: Long,
+    onWalletClick: (Long) -> Unit,
+    onHistoryClick: () -> Unit,
+    onAddManualTx: () -> Unit,
+    onReconcile: () -> Unit,
+    onManageWallets: () -> Unit,
+    onTransfer: () -> Unit,
+    vm: HomeViewModel = hiltViewModel()
+) {
+    val context = LocalContext.current
+    LaunchedEffect(bankAccountId) { vm.init(bankAccountId) }
+    val state by vm.state.collectAsState()
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = BuckitTokens.Ink,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        state.account?.nickname ?: "Buckit",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BuckitTokens.Gold,
+                        letterSpacing = 3.sp
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = BuckitTokens.Ink,
+                    actionIconContentColor = BuckitTokens.TextSecondary
+                ),
+                actions = {
+                    // Pending badge
+                    if (state.pendingCount > 0) {
+                        BadgedBox(badge = { Badge { Text(state.pendingCount.toString()) } }) {
+                            Icon(Icons.Default.Notifications, contentDescription = "Pending")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+
+                    // Overflow menu
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Menu",
+                                tint = BuckitTokens.TextSecondary)
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = BuckitTokens.InkHigher
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Manage Wallets") },
+                                onClick = { menuExpanded = false; onManageWallets() },
+                                leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, null, tint = BuckitTokens.Gold, modifier = Modifier.size(18.dp)) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Transfer Between Wallets") },
+                                onClick = { menuExpanded = false; onTransfer() },
+                                leadingIcon = { Icon(Icons.Default.SwapHoriz, null, tint = BuckitTokens.Gold, modifier = Modifier.size(18.dp)) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Reconcile Balance") },
+                                onClick = { menuExpanded = false; onReconcile() },
+                                leadingIcon = { Icon(Icons.Default.Balance, null, tint = BuckitTokens.Gold, modifier = Modifier.size(18.dp)) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Transaction History") },
+                                onClick = { menuExpanded = false; onHistoryClick() },
+                                leadingIcon = { Icon(Icons.Default.History, null, tint = BuckitTokens.Gold, modifier = Modifier.size(18.dp)) }
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onAddManualTx,
+                containerColor = BuckitTokens.Gold,
+                contentColor = Color(0xFF1A1408),
+                shape = CircleShape,
+                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp)
+                ) {
+                Icon(Icons.Default.Add, contentDescription = "Add transaction")
+            }
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { Spacer(Modifier.height(8.dp)) }
+
+            // Bank balance card
+            item {
+                BankBalanceCard(
+                    balance = state.account?.currentBalance ?: 0L,
+                    allocated = state.totalAllocated
+                )
+            }
+            if (state.pendingCount > 0) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        onClick = {
+                            state.firstPendingId?.let { pendingId ->
+                                val intent = Intent(context, ClassifyActivity::class.java).apply {
+                                    putExtra(EXTRA_PENDING_TX_ID, pendingId)
+                                    putExtra(EXTRA_BANK_ACCOUNT_ID, bankAccountId)
+                                }
+                                context.startActivity(intent)
+                            }
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Default.NotificationImportant, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer)
+                            Column {
+                                Text("${state.pendingCount} unclassified transaction(s)",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer)
+                                Text("Tap to classify", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    "Wallets",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = BuckitTokens.TextTertiary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+                )
+            }
+
+            // Wallet cards — staggered entrance
+            itemsIndexed(state.wallets) { index, wallet ->
+                AnimatedWalletCard(
+                    wallet = wallet,
+                    index = index,
+                    onClick = { onWalletClick(wallet.id) }
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
+            item { Spacer(Modifier.height(80.dp)) } // FAB clearance
+        }
+    }
+}
+
+// ─── Bank Balance Card ────────────────────────────────────────────────────────
+
+@Composable
+fun BankBalanceCard(balance: Long, allocated: Long) {
+    // Animate balance counting up
+    val animatedBalance by animateFloatAsState(
+        targetValue = balance.toFloat(),
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "balance"
+    )
+
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+    ) {
+        // Card Surface
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(BuckitTokens.InkRaised)
+                .border(
+                    width = 0.5.dp,
+                    color = BuckitTokens.InkBorder,
+                    shape = RoundedCornerShape(20.dp)
+                )
+                .padding(horizontal = 24.dp, vertical = 28.dp)
+        ) {
+            Column {
+                Text(
+                    "TOTAL BALANCE",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = BuckitTokens.TextTertiary
+                )
+                Spacer(Modifier.height(8.dp))
+
+                // Animated rupee display
+                val rupees = (animatedBalance / 100).toLong()
+                val formatted = "₹%,d".format(rupees)
+                Text(
+                    text = formatted,
+                    style = MaterialTheme.typography.displayMedium,
+                    color = BuckitTokens.TextPrimary,
+                    fontWeight = FontWeight.W300
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                // Thin gold divider
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(BuckitTokens.InkBorder)
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    BalanceStat("ALLOCATED", allocated)
+                    BalanceStat("UNALLOCATED", (balance - allocated).coerceAtLeast(0L), alignEnd = true)
+                }
+            }
+        }
+        // Gold corner accent — top right
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 16.dp, end = 16.dp)
+                .size(6.dp)
+                .background(BuckitTokens.Gold, CircleShape)
+        )
+    }
+}
+
+@Composable
+fun BalanceStat(label: String, amount: Long, alignEnd: Boolean = false) {
+    Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = BuckitTokens.TextTertiary)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "₹%,d".format(amount / 100),
+            style = MaterialTheme.typography.titleMedium,
+            color = BuckitTokens.TextSecondary,
+            fontWeight = FontWeight.W400
+        )
+    }
+}
+
+// ─── Wallet Card ──────────────────────────────────────────────────────────────
+
+@Composable
+fun AnimatedWalletCard(wallet: Wallet, index: Int, onClick: () -> Unit) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(index * 60L)
+        visible = true
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 4 }
+    ) {
+        WalletCard(wallet = wallet, onClick = onClick)
+    }
+}
+
+@Composable
+fun WalletCard(wallet: Wallet, onClick: () -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "scale"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .scale(scale)
+            .clip(RoundedCornerShape(16.dp))
+            .background(BuckitTokens.InkRaised)
+            .border(0.5.dp, BuckitTokens.InkBorder, RoundedCornerShape(16.dp))
+            .clickable {
+                pressed = true
+                onClick()
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Embossed Initial
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(BuckitTokens.GoldDim)
+                        .border(
+                            0.5.dp,
+                            BuckitTokens.GoldMuted.copy(alpha = 0.4f),
+                            RoundedCornerShape(10.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        wallet.name.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = BuckitTokens.Gold,
+                        fontWeight = FontWeight.W600
+                    )
+                }
+                Text(
+                    wallet.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = BuckitTokens.TextPrimary
+                )
+            }
+            Text(
+                wallet.balance.toRupeeDisplay(),
+                style = MaterialTheme.typography.titleLarge,
+                color = BuckitTokens.TextPrimary,
+                fontWeight = FontWeight.W300
+            )
+        }
+    }
+}

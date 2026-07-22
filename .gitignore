@@ -6,8 +6,7 @@
 *.aab
 *.dex
 
-/build/
-/app/build/
+**/build/
 /captures/
 .externalNativeBuild/
 .cxx/

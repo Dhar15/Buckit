@@ -34,6 +34,16 @@ import androidx.compose.foundation.*
 import com.buckit.service.EXTRA_PENDING_TX_ID
 import com.buckit.service.EXTRA_BANK_ACCOUNT_ID
 
+import android.Manifest
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.content.pm.PackageManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+
 // ─── ViewModel ────────────────────────────────────────────────────────────────
 
 data class HomeUiState(
@@ -177,6 +187,10 @@ fun HomeScreen(
                     allocated = state.totalAllocated
                 )
             }
+            // Permission warning — shown only if permissions were revoked
+            item {
+                PermissionWarningBanner()
+            }
             if (state.pendingCount > 0) {
                 item {
                     Card(
@@ -232,6 +246,89 @@ fun HomeScreen(
 
             item { Spacer(Modifier.height(80.dp)) } // FAB clearance
         }
+    }
+}
+
+@Composable
+fun PermissionWarningBanner() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun hasSms() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+                && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+
+    fun hasNotif() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    else true
+
+    var smsOk by remember { mutableStateOf(hasSms()) }
+    var notifOk by remember { mutableStateOf(hasNotif()) }
+
+    // Re-check every time user comes back from Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                smsOk = hasSms()
+                notifOk = hasNotif()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (smsOk && notifOk) return  // all good, show nothing
+
+    val missingLabel = when {
+        !smsOk && !notifOk -> "SMS and notification permissions are off"
+        !smsOk             -> "SMS permission is off — transactions won't be detected"
+        else               -> "Notification permission is off — you won't be alerted"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF1F1010))
+            .border(0.5.dp, BuckitTokens.Debit.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+            .clickable {
+                // One tap — opens app's permission settings page directly
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                )
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            Icons.Default.Warning,
+            contentDescription = null,
+            tint = BuckitTokens.Debit,
+            modifier = Modifier.size(18.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                missingLabel,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.W500,
+                color = BuckitTokens.Debit
+            )
+            Text(
+                "Tap to open Settings",
+                style = MaterialTheme.typography.bodySmall,
+                color = BuckitTokens.Debit.copy(alpha = 0.6f)
+            )
+        }
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = BuckitTokens.Debit.copy(alpha = 0.5f),
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 

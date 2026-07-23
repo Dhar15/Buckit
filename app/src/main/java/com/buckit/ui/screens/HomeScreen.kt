@@ -50,7 +50,8 @@ data class HomeUiState(
     val account: BankAccount? = null,
     val wallets: List<Wallet> = emptyList(),
     val pendingCount: Int = 0,
-    val firstPendingId: Long? = null
+    val firstPendingId: Long? = null,
+    val pendingTransactions: List<PendingTransaction> = emptyList()
 ) {
     val totalAllocated: Long get() = wallets.sumOf { it.balance }
 }
@@ -73,7 +74,8 @@ class HomeViewModel @Inject constructor(private val repository: BuckitRepository
                     account = accounts.find {it.id == id},
                     wallets = wallets,
                     pendingCount = pending.size,
-                    firstPendingId = pending.firstOrNull()?.id
+                    firstPendingId = pending.firstOrNull()?.id,
+                    pendingTransactions = pending
                 )
             }
         }
@@ -191,38 +193,52 @@ fun HomeScreen(
             item {
                 PermissionWarningBanner()
             }
-            if (state.pendingCount > 0) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        onClick = {
-                            state.firstPendingId?.let { pendingId ->
-                                val intent = Intent(context, ClassifyActivity::class.java).apply {
-                                    putExtra(EXTRA_PENDING_TX_ID, pendingId)
-                                    putExtra(EXTRA_BANK_ACCOUNT_ID, bankAccountId)
-                                }
-                                context.startActivity(intent)
-                            }
+//            if (state.pendingCount > 0) {
+//                item {
+//                    Card(
+//                        modifier = Modifier.fillMaxWidth(),
+//                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+//                        onClick = {
+//                            state.firstPendingId?.let { pendingId ->
+//                                val intent = Intent(context, ClassifyActivity::class.java).apply {
+//                                    putExtra(EXTRA_PENDING_TX_ID, pendingId)
+//                                    putExtra(EXTRA_BANK_ACCOUNT_ID, bankAccountId)
+//                                }
+//                                context.startActivity(intent)
+//                            }
+//                        }
+//                    ) {
+//                        Row(
+//                            modifier = Modifier.padding(16.dp),
+//                            verticalAlignment = Alignment.CenterVertically,
+//                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+//                        ) {
+//                            Icon(Icons.Default.NotificationImportant, contentDescription = null,
+//                                tint = MaterialTheme.colorScheme.onErrorContainer)
+//                            Column {
+//                                Text("${state.pendingCount} unclassified transaction(s)",
+//                                    fontWeight = FontWeight.SemiBold,
+//                                    color = MaterialTheme.colorScheme.onErrorContainer)
+//                                Text("Tap to classify", style = MaterialTheme.typography.bodySmall,
+//                                    color = MaterialTheme.colorScheme.onErrorContainer)
+//                            }
+//                        }
+//                    }
+//                }
+//            }
+
+            itemsIndexed(state.pendingTransactions) { index, pending ->
+                PendingTransactionBanner(
+                    pending = pending,
+                    index = index,
+                    onClick = {
+                        val intent = Intent(context, ClassifyActivity::class.java).apply {
+                            putExtra(EXTRA_PENDING_TX_ID, pending.id)
+                            putExtra(EXTRA_BANK_ACCOUNT_ID, bankAccountId)
                         }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(Icons.Default.NotificationImportant, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer)
-                            Column {
-                                Text("${state.pendingCount} unclassified transaction(s)",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onErrorContainer)
-                                Text("Tap to classify", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer)
-                            }
-                        }
+                        context.startActivity(intent)
                     }
-                }
+                )
             }
 
             item {
@@ -249,6 +265,7 @@ fun HomeScreen(
     }
 }
 
+// Permissions banner if notifications and SMS are not allowed
 @Composable
 fun PermissionWarningBanner() {
     val context = LocalContext.current
@@ -329,6 +346,80 @@ fun PermissionWarningBanner() {
             tint = BuckitTokens.Debit.copy(alpha = 0.5f),
             modifier = Modifier.size(16.dp)
         )
+    }
+}
+
+// Pending Transactions which have not been classified yet
+@Composable
+fun PendingTransactionBanner(
+    pending: PendingTransaction,
+    index: Int,
+    onClick: () -> Unit
+) {
+    val isDebit = pending.type == TransactionType.DEBIT
+    val accentColor = if (isDebit) BuckitTokens.Debit else BuckitTokens.Credit
+    val bgColor = if (isDebit) Color(0xFF1F1010) else Color(0xFF0D1F14)
+    val verb = if (isDebit) "debited" else "credited"
+
+    // Staggered entrance
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(index * 80L)
+        visible = true
+    }
+
+    // Pulse animation on the dot
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse_$index")
+    val dotAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "dot"
+    )
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 3 }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(bgColor)
+                .border(0.5.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Pulsing dot
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(accentColor.copy(alpha = dotAlpha), CircleShape)
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "${pending.amount.toRupeeDisplay()} $verb",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.W500,
+                    color = accentColor
+                )
+                Text(
+                    "Tap to assign to a wallet",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = accentColor.copy(alpha = 0.6f)
+                )
+            }
+
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = accentColor.copy(alpha = 0.5f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 

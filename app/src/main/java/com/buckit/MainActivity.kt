@@ -96,6 +96,16 @@ fun BuckitNavHost() {
             }
         }
 
+        composable(Routes.PERMISSIONS){
+            PermissionGateScreen(
+                onAllGranted = {
+                    navController.navigate(Routes.SETUP){
+                        popUpTo(Routes.PERMISSIONS){ inclusive = true }
+                    }
+                }
+            )
+        }
+
         composable(Routes.SETUP) {
             SetupScreen(
                 onSetupComplete = { bankAccountId ->

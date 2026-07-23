@@ -69,8 +69,6 @@ class ClassifyViewModel @Inject constructor(private val repository: BuckitReposi
     }
 
     fun skip() = viewModelScope.launch {
-        val pending = _state.value.pending ?: return@launch
-        repository.deletePending(pending.id)
         _state.update { it.copy(isDone = true) }
     }
 }

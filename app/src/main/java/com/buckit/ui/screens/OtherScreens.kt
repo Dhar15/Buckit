@@ -162,38 +162,68 @@ fun TransactionHistoryScreen(
 ) {
     LaunchedEffect(bankAccountId) { vm.init(bankAccountId) }
     val txList by vm.transactions.collectAsState()
-    val wallets by vm.wallets.collectAsState()
-    val walletFilter by vm.walletFilter.collectAsState()
     val typeFilter by vm.typeFilter.collectAsState()
 
     BuckitScaffold(title = "History", onBack = onBack) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(BuckitTokens.Ink)
+        ) {
             // Filter chips
-            Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 BuckitFilterChip(
                     label = "Debits",
                     selected = typeFilter == TransactionType.DEBIT,
-                    onClick = { vm.typeFilter.value = if (typeFilter == TransactionType.DEBIT) null else TransactionType.DEBIT }
+                    onClick = {
+                        vm.typeFilter.value =
+                            if (typeFilter == TransactionType.DEBIT) null
+                            else TransactionType.DEBIT
+                    }
                 )
                 BuckitFilterChip(
                     label = "Credits",
                     selected = typeFilter == TransactionType.CREDIT,
-                    onClick = { vm.typeFilter.value = if (typeFilter == TransactionType.CREDIT) null else TransactionType.CREDIT }
+                    onClick = {
+                        vm.typeFilter.value =
+                            if (typeFilter == TransactionType.CREDIT) null
+                            else TransactionType.CREDIT
+                    }
                 )
             }
 
-            LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                if (txList.isEmpty()) {
-                    item {
-                        Text("No transactions.", color = BuckitTokens.TextTertiary,
-                            modifier = Modifier.padding(16.dp))
+            if (txList.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "No transactions yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = BuckitTokens.TextTertiary
+                        )
                     }
-                } else {
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
+                ) {
                     items(txList) { tx ->
                         TransactionRow(tx = tx)
-                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(BuckitTokens.InkBorder))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(0.5.dp)
+                                .background(BuckitTokens.InkBorder)
+                        )
                     }
+                    item { Spacer(Modifier.height(32.dp)) }
                 }
             }
         }
@@ -202,298 +232,89 @@ fun TransactionHistoryScreen(
 
 @Composable
 fun BuckitFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val bgColor = if (selected) BuckitTokens.GoldDim else BuckitTokens.InkRaised
+    val borderColor = if (selected) BuckitTokens.GoldMuted.copy(alpha = 0.5f) else BuckitTokens.InkBorder
+    val textColor = if (selected) BuckitTokens.Gold else BuckitTokens.TextSecondary
+
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) BuckitTokens.GoldDim else BuckitTokens.InkRaised)
-            .border(0.5.dp,
-                if (selected) BuckitTokens.GoldMuted.copy(alpha = 0.5f) else BuckitTokens.InkBorder,
-                RoundedCornerShape(20.dp))
+            .background(bgColor)
+            .border(0.5.dp, borderColor, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            color = if (selected) BuckitTokens.Gold else BuckitTokens.TextSecondary)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = textColor
+        )
     }
 }
 
 @Composable
 fun TransactionRow(tx: Transaction, walletName: String? = null) {
     val isDebit = tx.type == TransactionType.DEBIT
-    val amountColor = if (isDebit) BuckitColors.debit else BuckitColors.credit
+    val amountColor = if (isDebit) BuckitTokens.Debit else BuckitTokens.Credit
     val amountPrefix = if (isDebit) "−" else "+"
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(walletName ?: tx.note.ifBlank { "Transaction" },
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            // Type indicator dot
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(amountColor.copy(alpha = 0.7f), CircleShape)
+            )
+
+            Column {
+                Text(
+                    walletName ?: tx.note.ifBlank { if (isDebit) "Debit" else "Credit" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.W500,
+                    color = BuckitTokens.TextPrimary
+                )
+                Text(
+                    buildString {
+                        append(tx.timestamp.format(txFormatter))
+                        append(" · ${if (tx.source == TransactionSource.MANUAL) "Manual" else "SMS"}")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BuckitTokens.TextTertiary
+                )
+            }
+        }
+
+        // Amount pill
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(amountColor.copy(alpha = 0.1f))
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                "$amountPrefix${tx.amount.toRupeeDisplay()}",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.W500,
-                color = BuckitTokens.TextPrimary)
-            Text(
-                buildString {
-                    append(tx.timestamp.format(txFormatter))
-                    if (tx.source == TransactionSource.MANUAL) append(" · Manual")
-                    else append(" · SMS")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = BuckitTokens.TextTertiary
+                color = amountColor
             )
         }
-        Text(
-            "$amountPrefix${tx.amount.toRupeeDisplay()}",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.W500,
-            color = amountColor
-        )
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// MANUAL TRANSACTION
+// MANUAL TRANSACTIONS
 // ═══════════════════════════════════════════════════════════════════════════════
-
-//data class ManualTxUiState(
-//    val wallets: List<Wallet> = emptyList(),
-//    val selectedWalletId: Long = 0L,
-//    val amount: String = "",
-//    val type: TransactionType = TransactionType.DEBIT,
-//    val note: String = "",
-//    val isDone: Boolean = false
-//)
-//
-//@HiltViewModel
-//class ManualTxViewModel @Inject constructor(
-//    private val repository: BuckitRepository
-//) : ViewModel() {
-//
-//    private val _state = MutableStateFlow(ManualTxUiState())
-//    val state = _state.asStateFlow()
-//
-//    fun init(bankAccountId: Long) = viewModelScope.launch {
-//        repository.getWallets(bankAccountId).collect { wallets ->
-//            _state.update {
-//                it.copy(
-//                    wallets = wallets,
-//                    selectedWalletId = wallets.firstOrNull()?.id ?: 0L
-//                )
-//            }
-//        }
-//    }
-//
-//    fun selectWallet(id: Long) =
-//        _state.update { it.copy(selectedWalletId = id) }
-//
-//    fun setAmount(value: String) =
-//        _state.update { it.copy(amount = value) }
-//
-//    fun setType(type: TransactionType) =
-//        _state.update { it.copy(type = type) }
-//
-//    fun setNote(note: String) =
-//        _state.update { it.copy(note = note) }
-//
-//    fun submit(bankAccountId: Long) = viewModelScope.launch {
-//        val s = _state.value
-//
-//        val paise = (
-//                s.amount.replace(",", "")
-//                    .toDoubleOrNull()
-//                    ?.times(100)
-//                )?.toLong() ?: return@launch
-//
-//        repository.addManualTransaction(
-//            walletId = s.selectedWalletId,
-//            bankAccountId = bankAccountId,
-//            amount = paise,
-//            type = s.type,
-//            note = s.note
-//        )
-//
-//        _state.update { it.copy(isDone = true) }
-//    }
-//}
-//
-//@OptIn(ExperimentalMaterial3Api::class)
-//@Composable
-//fun ManualTransactionScreen(
-//    bankAccountId: Long,
-//    onDone: () -> Unit,
-//    vm: ManualTxViewModel = hiltViewModel()
-//) {
-//    LaunchedEffect(bankAccountId) {
-//        vm.init(bankAccountId)
-//    }
-//
-//    val state by vm.state.collectAsState()
-//
-//    LaunchedEffect(state.isDone) {
-//        if (state.isDone) onDone()
-//    }
-//
-//    var walletExpanded by remember {
-//        mutableStateOf(false)
-//    }
-//
-//    val selectedWallet =
-//        state.wallets.find { it.id == state.selectedWalletId }
-//
-//    Scaffold(
-//        topBar = {
-//            TopAppBar(
-//                title = {
-//                    Text(
-//                        "Add Transaction",
-//                        fontWeight = FontWeight.Bold
-//                    )
-//                },
-//                navigationIcon = {
-//                    IconButton(onClick = onDone) {
-//                        Icon(
-//                            Icons.AutoMirrored.Filled.ArrowBack,
-//                            contentDescription = null
-//                        )
-//                    }
-//                }
-//            )
-//        }
-//    ) { padding ->
-//
-//        Column(
-//            modifier = Modifier
-//                .fillMaxSize()
-//                .padding(padding)
-//                .padding(horizontal = 20.dp),
-//            verticalArrangement = Arrangement.spacedBy(16.dp)
-//        ) {
-//
-//            Spacer(Modifier.height(8.dp))
-//
-//            SectionLabel("Type")
-//
-//            Row(
-//                horizontalArrangement = Arrangement.spacedBy(12.dp)
-//            ) {
-//
-//                FilterChip(
-//                    selected = state.type == TransactionType.DEBIT,
-//                    onClick = {
-//                        vm.setType(TransactionType.DEBIT)
-//                    },
-//                    label = {
-//                        Text("Debit (−)")
-//                    }
-//                )
-//
-//                FilterChip(
-//                    selected = state.type == TransactionType.CREDIT,
-//                    onClick = {
-//                        vm.setType(TransactionType.CREDIT)
-//                    },
-//                    label = {
-//                        Text("Credit (+)")
-//                    }
-//                )
-//            }
-//
-//            SectionLabel("Amount (₹)")
-//
-//            OutlinedTextField(
-//                value = state.amount,
-//                onValueChange = vm::setAmount,
-//                modifier = Modifier.fillMaxWidth(),
-//                keyboardOptions = KeyboardOptions(
-//                    keyboardType = KeyboardType.Decimal
-//                ),
-//                singleLine = true,
-//                placeholder = {
-//                    Text("0")
-//                }
-//            )
-//
-//            SectionLabel("Wallet")
-//
-//            ExposedDropdownMenuBox(
-//                expanded = walletExpanded,
-//                onExpandedChange = {
-//                    walletExpanded = it
-//                }
-//            ) {
-//
-//                OutlinedTextField(
-//                    value = selectedWallet?.name ?: "Select Wallet",
-//                    onValueChange = {},
-//                    readOnly = true,
-//                    modifier = Modifier
-//                        .fillMaxWidth()
-//                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-//                    trailingIcon = {
-//                        ExposedDropdownMenuDefaults.TrailingIcon(walletExpanded)
-//                    }
-//                )
-//
-//                ExposedDropdownMenu(
-//                    expanded = walletExpanded,
-//                    onDismissRequest = {
-//                        walletExpanded = false
-//                    }
-//                ) {
-//
-//                    state.wallets.forEach { wallet ->
-//
-//                        DropdownMenuItem(
-//                            text = {
-//                                Text(
-//                                    "${wallet.name} • ${wallet.balance.toRupeeDisplay()}"
-//                                )
-//                            },
-//                            onClick = {
-//                                vm.selectWallet(wallet.id)
-//                                walletExpanded = false
-//                            }
-//                        )
-//                    }
-//                }
-//            }
-//
-//            SectionLabel("Note (optional)")
-//
-//            OutlinedTextField(
-//                value = state.note,
-//                onValueChange = vm::setNote,
-//                modifier = Modifier.fillMaxWidth(),
-//                singleLine = true,
-//                placeholder = {
-//                    Text("Electricity bill")
-//                }
-//            )
-//
-//            Spacer(Modifier.weight(1f))
-//
-//            Button(
-//                onClick = {
-//                    vm.submit(bankAccountId)
-//                },
-//                modifier = Modifier
-//                    .fillMaxWidth()
-//                    .height(56.dp),
-//                enabled = state.amount.isNotBlank() &&
-//                        state.selectedWalletId > 0
-//            ) {
-//                Text(
-//                    "Save Transaction",
-//                    fontWeight = FontWeight.SemiBold
-//                )
-//            }
-//
-//            Spacer(Modifier.height(24.dp))
-//        }
-//    }
-//}
-
 @HiltViewModel
 class ManualTxViewModel @Inject constructor(private val repository: BuckitRepository) : ViewModel() {
     private val _state = MutableStateFlow(ManualTxUiState())

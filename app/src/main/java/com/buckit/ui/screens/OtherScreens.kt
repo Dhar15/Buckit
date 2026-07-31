@@ -42,19 +42,38 @@ private val txFormatter = DateTimeFormatter.ofPattern("d MMM, h:mm a")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BuckitScaffold(title: String, onBack: () -> Unit, content: @Composable (PaddingValues) -> Unit) {
+fun BuckitScaffold(
+    title: String,
+    onBack: () -> Unit,
+    floatingActionButton: @Composable (() -> Unit)? = null,
+    content: @Composable (PaddingValues) -> Unit
+) {
     Scaffold(
         containerColor = BuckitTokens.Ink,
         topBar = {
             TopAppBar(
-                title = { Text(title, style = MaterialTheme.typography.titleMedium, color = BuckitTokens.TextPrimary) },
+                title = {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = BuckitTokens.TextPrimary
+                    ) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = BuckitTokens.TextSecondary)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            null,
+                            tint = BuckitTokens.TextSecondary
+                        )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BuckitTokens.Ink)
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = BuckitTokens.Ink
+                )
             )
+        },
+        floatingActionButton = {
+            floatingActionButton?.invoke()
         },
         content = content
     )
@@ -467,6 +486,12 @@ class ManageWalletsViewModel @Inject constructor(private val repository: BuckitR
     }
 
     fun delete(wallet: Wallet) = viewModelScope.launch { repository.deleteWallet(wallet) }
+
+    fun addWallet(bankAccountId: Long, name: String, balance: Long) = viewModelScope.launch {
+        repository.saveWallet(
+            Wallet(bankAccountId = bankAccountId, name = name.trim(), balance = balance)
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -479,7 +504,27 @@ fun ManageWalletsScreen(bankAccountId: Long, onBack: () -> Unit, vm: ManageWalle
     var balanceValue by remember { mutableStateOf("") }
     var showDeleteConfirm by remember { mutableStateOf<Wallet?>(null) }
 
-    BuckitScaffold(title = "Manage wallets", onBack = onBack) { padding ->
+    var showAddDialog by remember { mutableStateOf(false) }
+    var newWalletName by remember { mutableStateOf("") }
+    var newWalletBalance by remember { mutableStateOf("") }
+
+    BuckitScaffold(
+        title = "Manage wallets",
+        onBack = onBack,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    newWalletName = ""
+                    newWalletBalance = ""
+                    showAddDialog = true
+                },
+                containerColor = BuckitTokens.Gold,
+                contentColor = BuckitTokens.Ink
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Add wallet")
+            }
+        }
+    ) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -546,6 +591,69 @@ fun ManageWalletsScreen(bankAccountId: Long, onBack: () -> Unit, vm: ManageWalle
                 }
             },
             dismissButton = { TextButton(onClick = { showDeleteConfirm = null }) { Text("Cancel", color = BuckitTokens.TextSecondary) } }
+        )
+    }
+
+    if (showAddDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            containerColor = BuckitTokens.InkHigher,
+            title = {
+                Text(
+                    "New wallet",
+                    color = BuckitTokens.TextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+                    BuckitTextField(
+                        value = newWalletName,
+                        onValueChange = { newWalletName = it },
+                        label = "Name"
+                    )
+
+                    BuckitTextField(
+                        value = newWalletBalance,
+                        onValueChange = { newWalletBalance = it },
+                        label = "Opening Balance (₹)",
+                        keyboardType = KeyboardType.Decimal
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val paise =
+                            (newWalletBalance.toDoubleOrNull()?.times(100))?.toLong() ?: 0L
+
+                        if (newWalletName.isNotBlank()) {
+                            vm.addWallet(
+                                bankAccountId,
+                                newWalletName.trim(),
+                                paise
+                            )
+
+                            showAddDialog = false
+                        }
+                    }
+                ) {
+                    Text(
+                        "Add",
+                        color = BuckitTokens.Gold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAddDialog = false }
+                ) {
+                    Text(
+                        "Cancel",
+                        color = BuckitTokens.TextSecondary
+                    )
+                }
+            }
         )
     }
 }

@@ -38,6 +38,10 @@ import androidx.compose.ui.draw.*
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import com.buckit.MainActivity
+
 // ─── ViewModel ────────────────────────────────────────────────────────────────
 
 data class ClassifyUiState(
@@ -93,7 +97,16 @@ class ClassifyActivity : ComponentActivity() {
             BuckitTheme {
                 val state by vm.state.collectAsState()
 
-                LaunchedEffect(state.isDone) { if (state.isDone) finish() }
+                LaunchedEffect(state.isDone) {
+                    if (state.isDone) {
+                        startActivity(
+                            Intent(this@ClassifyActivity, MainActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            }
+                        )
+                        finish()
+                    }
+                }
 
                 ClassifyScreen(
                     state = state,

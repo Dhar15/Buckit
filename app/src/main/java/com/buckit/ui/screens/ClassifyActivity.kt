@@ -47,7 +47,8 @@ import com.buckit.MainActivity
 data class ClassifyUiState(
     val pending: PendingTransaction? = null,
     val wallets: List<Wallet> = emptyList(),
-    val isDone: Boolean = false
+    val isDone: Boolean = false,
+    val note: String = "",
 )
 
 @HiltViewModel
@@ -55,6 +56,8 @@ class ClassifyViewModel @Inject constructor(private val repository: BuckitReposi
 
     private val _state = MutableStateFlow(ClassifyUiState())
     val state = _state.asStateFlow()
+
+    fun setNote(s: String) = _state.update { it.copy(note = s) }
 
     fun load(pendingId: Long, bankAccountId: Long) = viewModelScope.launch {
 
@@ -68,7 +71,7 @@ class ClassifyViewModel @Inject constructor(private val repository: BuckitReposi
     fun classify(walletId: Long) = viewModelScope.launch {
         val s = _state.value
         val pending = s.pending ?: return@launch
-        repository.classifyTransaction(pending, walletId, pending.bankAccountId)
+        repository.classifyTransaction(pending, walletId, pending.bankAccountId, _state.value.note)
         _state.update { it.copy(isDone = true) }
     }
 
@@ -111,7 +114,8 @@ class ClassifyActivity : ComponentActivity() {
                 ClassifyScreen(
                     state = state,
                     onWalletSelected = vm::classify,
-                    onSkip = vm::skip
+                    onSkip = vm::skip,
+                    onNoteChange = vm::setNote,
                 )
             }
         }
@@ -124,7 +128,8 @@ class ClassifyActivity : ComponentActivity() {
 fun ClassifyScreen(
     state: ClassifyUiState,
     onWalletSelected: (Long) -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    onNoteChange: (String) -> Unit
 ) {
     val pending = state.pending
     val isDebit = pending?.type == TransactionType.DEBIT
@@ -140,6 +145,7 @@ fun ClassifyScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -209,6 +215,13 @@ fun ClassifyScreen(
             )
 
             Spacer(Modifier.height(32.dp))
+
+            BuckitTextField(
+                value = state.note,
+                onValueChange = onNoteChange,
+                placeholder = "What was this for? (optional)"
+            )
+            Spacer(Modifier.height(16.dp))
 
             // Wallet buttons — large, one tap
             LazyColumn(

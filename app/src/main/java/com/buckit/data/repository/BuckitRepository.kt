@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
+import android.util.Log
 
 // ─── Mappers ──────────────────────────────────────────────────────────────────
 
@@ -100,7 +101,8 @@ class BuckitRepository @Inject constructor(
     suspend fun classifyTransaction(
         pending: PendingTransaction,
         walletId: Long,
-        bankAccountId: Long
+        bankAccountId: Long,
+        note: String = ""
     ) {
         val wallet = walletDao.getById(walletId) ?: return
 
@@ -119,10 +121,12 @@ class BuckitRepository @Inject constructor(
                 amount = pending.amount,
                 type = pending.type,
                 source = TransactionSource.SMS,
-                rawSmsBody = pending.rawSmsBody
+                rawSmsBody = pending.rawSmsBody,
+                note = note.trim()
             )
         )
 
+        Log.i("BuckitRepo", "Classified pending=${pending.id} -> wallet=$walletId note='${note.trim()}'")
         // Remove pending
         pendingTransactionDao.deleteById(pending.id)
     }

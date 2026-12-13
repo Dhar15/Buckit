@@ -26,8 +26,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import android.util.Log
 
 const val CHANNEL_ID = "buckit_transactions"
+private const val TAG = "BuckitSms"
 const val EXTRA_PENDING_TX_ID = "pending_tx_id"
 const val EXTRA_BANK_ACCOUNT_ID = "bank_account_id"
 
@@ -45,22 +47,36 @@ class SmsReceiver : BroadcastReceiver() {
         // Reconstruct full message body (multi-part SMS)
         val sender = messages[0].displayOriginatingAddress ?: return
         val body = messages.joinToString("") { it.displayMessageBody ?: "" }
+        Log.i(TAG, "SMS received from=$sender length=${body.length}")
 
+        val pendingResult = goAsync()   // keeps the process alive until finish() is called
         CoroutineScope(Dispatchers.IO).launch {
-            processIncomingSms(context, sender, body)
+            try {
+                processIncomingSms(context, sender, body)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed processing SMS from $sender", e)
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 
     private suspend fun processIncomingSms(context: Context, sender: String, body: String) {
         // Load all configured bank accounts to find which one matches this sender
         val accounts = repository.getAllAccounts().first()
+        Log.i(TAG, "Accounts configured: ${accounts.size}")
 
         for (account in accounts) {
             val parsed = SmsParserRegistry.tryParse(
                 userSenderFilter = account.smsSenderFilter,
                 incomingSender = sender,
                 body = body
-            ) ?: continue
+            )
+            if (parsed == null) {
+                Log.i(TAG, "Not a transaction for account=${account.id} filter=${account.smsSenderFilter} sender=$sender")
+                continue
+            }
+            Log.i(TAG, "Parsed amount=${parsed.amount} type=${parsed.type}")
 
             val newBalance = when (parsed.type) {
                 TransactionType.DEBIT ->
@@ -83,6 +99,7 @@ class SmsReceiver : BroadcastReceiver() {
                 rawSmsBody = parsed.rawBody
             )
             val pendingId = repository.savePendingTransaction(pending)
+            Log.i(TAG, "Saved pending id=$pendingId")
 
             // Fire notification
             showClassificationNotification(
@@ -133,6 +150,8 @@ class SmsReceiver : BroadcastReceiver() {
         if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             == PackageManager.PERMISSION_GRANTED) {
             NotificationManagerCompat.from(context).notify(pendingId.toInt(), notification)
+        } else {
+            Log.w(TAG, "POST_NOTIFICATIONS not granted, notification skipped")
         }
     }
 

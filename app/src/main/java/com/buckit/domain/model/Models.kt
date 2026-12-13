@@ -1,6 +1,7 @@
 package com.buckit.domain.model
 
 import java.time.LocalDateTime
+import java.math.RoundingMode
 
 // ─── Core domain models ───────────────────────────────────────────────────────
 
@@ -62,3 +63,14 @@ fun String.parseRupeesToPaise(): Long {
     val cleaned = this.replace(",", "").replace("₹", "").trim()
     return (cleaned.toDoubleOrNull()?.times(100))?.toLong() ?: 0L
 }
+
+/** "17000.35" -> 1700035. Exact decimal math, no float error. Null if not a number. */
+fun String.toPaiseOrNull(): Long? =
+    replace(",", "").replace("₹", "").trim().toBigDecimalOrNull()
+        ?.movePointRight(2)
+        ?.setScale(0, RoundingMode.HALF_UP)
+        ?.toLong()
+
+/** Like toRupeeDisplay but keeps the sign: -1 -> "−₹0.01", 0 -> "₹0" */
+fun Long.toSignedRupeeDisplay(): String =
+    (if (this < 0) "−" else "") + kotlin.math.abs(this).toRupeeDisplay()

@@ -39,6 +39,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -70,6 +71,8 @@ class HomeViewModel @Inject constructor(private val repository: BuckitRepository
                 repository.getPendingTransactions(),
                 repository.getAllAccounts()
             ) { wallets, pending, accounts ->
+                val bal = accounts.find { it.id == id }?.currentBalance ?: 0L
+                Log.i("BuckitHome", "balance=$bal allocated=${wallets.sumOf { it.balance }} unallocated=${bal - wallets.sumOf { it.balance }} (paise)")
                 HomeUiState(
                     account = accounts.find {it.id == id},
                     wallets = wallets,
@@ -193,39 +196,6 @@ fun HomeScreen(
             item {
                 PermissionWarningBanner()
             }
-//            if (state.pendingCount > 0) {
-//                item {
-//                    Card(
-//                        modifier = Modifier.fillMaxWidth(),
-//                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-//                        onClick = {
-//                            state.firstPendingId?.let { pendingId ->
-//                                val intent = Intent(context, ClassifyActivity::class.java).apply {
-//                                    putExtra(EXTRA_PENDING_TX_ID, pendingId)
-//                                    putExtra(EXTRA_BANK_ACCOUNT_ID, bankAccountId)
-//                                }
-//                                context.startActivity(intent)
-//                            }
-//                        }
-//                    ) {
-//                        Row(
-//                            modifier = Modifier.padding(16.dp),
-//                            verticalAlignment = Alignment.CenterVertically,
-//                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-//                        ) {
-//                            Icon(Icons.Default.NotificationImportant, contentDescription = null,
-//                                tint = MaterialTheme.colorScheme.onErrorContainer)
-//                            Column {
-//                                Text("${state.pendingCount} unclassified transaction(s)",
-//                                    fontWeight = FontWeight.SemiBold,
-//                                    color = MaterialTheme.colorScheme.onErrorContainer)
-//                                Text("Tap to classify", style = MaterialTheme.typography.bodySmall,
-//                                    color = MaterialTheme.colorScheme.onErrorContainer)
-//                            }
-//                        }
-//                    }
-//                }
-//            }
 
             itemsIndexed(state.pendingTransactions) { index, pending ->
                 PendingTransactionBanner(
@@ -458,11 +428,8 @@ fun BankBalanceCard(balance: Long, allocated: Long) {
                 )
                 Spacer(Modifier.height(8.dp))
 
-                // Animated rupee display
-                val rupees = (animatedBalance / 100).toLong()
-                val formatted = "₹%,d".format(rupees)
                 Text(
-                    text = formatted,
+                    text = animatedBalance.toLong().toRupeeDisplay(),
                     style = MaterialTheme.typography.displayMedium,
                     color = BuckitTokens.TextPrimary,
                     fontWeight = FontWeight.W300
@@ -485,7 +452,10 @@ fun BankBalanceCard(balance: Long, allocated: Long) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     BalanceStat("ALLOCATED", allocated)
-                    BalanceStat("UNALLOCATED", (balance - allocated).coerceAtLeast(0L), alignEnd = true)
+                    BalanceStat(
+                        "UNALLOCATED", balance - allocated, alignEnd = true,
+                        color = if (balance != allocated) BuckitTokens.Amber else BuckitTokens.TextSecondary
+                    )
                 }
             }
         }
@@ -501,14 +471,19 @@ fun BankBalanceCard(balance: Long, allocated: Long) {
 }
 
 @Composable
-fun BalanceStat(label: String, amount: Long, alignEnd: Boolean = false) {
+fun BalanceStat(
+    label: String,
+    amount: Long,
+    alignEnd: Boolean = false,
+    color: Color = BuckitTokens.TextSecondary
+) {
     Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = BuckitTokens.TextTertiary)
         Spacer(Modifier.height(4.dp))
         Text(
-            "₹%,d".format(amount / 100),
+            amount.toSignedRupeeDisplay(),
             style = MaterialTheme.typography.titleMedium,
-            color = BuckitTokens.TextSecondary,
+            color = color,
             fontWeight = FontWeight.W400
         )
     }

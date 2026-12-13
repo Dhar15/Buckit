@@ -76,7 +76,7 @@ class SmsReceiver : BroadcastReceiver() {
                 Log.i(TAG, "Not a transaction for account=${account.id} filter=${account.smsSenderFilter} sender=$sender")
                 continue
             }
-            Log.i(TAG, "Parsed amount=${parsed.amount} type=${parsed.type}")
+            Log.i(TAG, "Parsed amount=${parsed.amount} type=${parsed.type} balanceAfter=${parsed.balanceAfter}")
 
             val newBalance = when (parsed.type) {
                 TransactionType.DEBIT ->
@@ -100,6 +100,8 @@ class SmsReceiver : BroadcastReceiver() {
             )
             val pendingId = repository.savePendingTransaction(pending)
             Log.i(TAG, "Saved pending id=$pendingId")
+
+            repository.syncBankBalanceFromSms(account.id, parsed.type, parsed.amount, parsed.balanceAfter)
 
             // Fire notification
             showClassificationNotification(

@@ -47,6 +47,22 @@ class BuckitRepository @Inject constructor(
 
     suspend fun isFirstLaunch(): Boolean = bankAccountDao.count() == 0
 
+    suspend fun syncBankBalanceFromSms(
+        accountId: Long,
+        type: TransactionType,
+        amount: Long,
+        balanceAfter: Long?
+    ) {
+        val account = bankAccountDao.getById(accountId) ?: return
+        val newBalance = balanceAfter ?: when (type) {
+            TransactionType.DEBIT  -> account.currentBalance - amount
+            TransactionType.CREDIT -> account.currentBalance + amount
+        }
+        bankAccountDao.updateBalance(accountId, newBalance)
+        Log.i("BuckitRepo", "Bank balance ${account.currentBalance} -> $newBalance " +
+                "(source=${if (balanceAfter != null) "sms" else "computed"})")
+    }
+
     // ── Wallets ───────────────────────────────────────────────────────────────
 
     fun getWallets(bankAccountId: Long): Flow<List<Wallet>> =
@@ -66,6 +82,17 @@ class BuckitRepository @Inject constructor(
 
     suspend fun getTotalAllocated(bankAccountId: Long): Long =
         walletDao.getTotalAllocated(bankAccountId) ?: 0L
+
+    suspend fun reconcile(accountId: Long, actualBalance: Long, walletId: Long?) {
+        val allocated = walletDao.getTotalAllocated(accountId) ?: 0L
+        val diff = actualBalance - allocated
+        bankAccountDao.updateBalance(accountId, actualBalance)
+        if (diff != 0L && walletId != null) {
+            val wallet = walletDao.getById(walletId) ?: return
+            walletDao.updateBalance(walletId, wallet.balance + diff)
+        }
+        Log.i("BuckitRepo", "Reconciled: bank=$actualBalance allocated=$allocated diff=$diff -> wallet=$walletId")
+    }
 
     /**
      * Transfer amount from one wallet to another.
@@ -160,6 +187,14 @@ class BuckitRepository @Inject constructor(
                 note = note
             )
         )
+        bankAccountDao.getById(bankAccountId)?.let { acct ->
+            val updated = when (type) {
+                TransactionType.DEBIT  -> acct.currentBalance - amount
+                TransactionType.CREDIT -> acct.currentBalance + amount
+            }
+            bankAccountDao.updateBalance(bankAccountId, updated)
+            Log.i("BuckitRepo", "Manual tx moved bank balance ${acct.currentBalance} -> $updated")
+        }
     }
 
     // ── Pending Transactions ──────────────────────────────────────────────────

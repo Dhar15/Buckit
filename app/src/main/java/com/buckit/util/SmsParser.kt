@@ -7,8 +7,21 @@ import com.buckit.domain.model.TransactionType
 data class ParsedSms(
     val amount: Long,               // paise
     val type: TransactionType,
-    val rawBody: String
+    val rawBody: String,
+    val balanceAfter: Long? = null  // paise, from "Bal INR ..." if present
 )
+
+private val balanceRegex = Regex(
+    """\bBal(?:ance)?\.?\s*:?\s*(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)""",
+    RegexOption.IGNORE_CASE
+)
+
+/** "42049.35" -> 4204935. BigDecimal avoids the float error in (x * 100).toLong() */
+internal fun rupeesToPaise(text: String): Long? =
+    text.replace(",", "").toBigDecimalOrNull()?.movePointRight(2)?.toLong()
+
+internal fun parseBalanceAfter(body: String): Long? =
+    balanceRegex.find(body)?.groupValues?.get(1)?.let(::rupeesToPaise)
 
 // ─── Parser interface (strategy pattern) ──────────────────────────────────────
 
@@ -64,7 +77,7 @@ class GenericBankSmsParser : BankSmsParser {
         val amount = extractAmount(body) ?: return null
         val type = extractType(lower) ?: return null
 
-        return ParsedSms(amount = amount, type = type, rawBody = body)
+        return ParsedSms(amount = amount, type = type, rawBody = body, balanceAfter = parseBalanceAfter(body))
     }
 
     private fun isBalanceAlertOnly(body: String): Boolean {
@@ -86,9 +99,7 @@ class GenericBankSmsParser : BankSmsParser {
             RegexOption.IGNORE_CASE
         )
         val match = amountPattern.find(body) ?: return null
-        val amountStr = match.groupValues[1].replace(",", "")
-        val rupees = amountStr.toDoubleOrNull() ?: return null
-        return (rupees * 100).toLong()
+        return rupeesToPaise(match.groupValues[1])
     }
 
     private fun extractType(lower: String): TransactionType? {
@@ -124,11 +135,10 @@ class DcbBankSmsParser : BankSmsParser {
 
     override fun parse(sender: String, body: String): ParsedSms? {
         val match = dcbPattern.find(body) ?: return null
-        val amountStr = match.groupValues[1].replace(",", "")
-        val amount = (amountStr.toDoubleOrNull()?.times(100))?.toLong() ?: return null
+        val amount = rupeesToPaise(match.groupValues[1]) ?: return null
         val type = if (match.groupValues[2].lowercase() == "debited")
             TransactionType.DEBIT else TransactionType.CREDIT
-        return ParsedSms(amount = amount, type = type, rawBody = body)
+        return ParsedSms(amount = amount, type = type, rawBody = body, balanceAfter = parseBalanceAfter(body))
     }
 }
 

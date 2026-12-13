@@ -415,7 +415,7 @@ class ManualTxViewModel @Inject constructor(private val repository: BuckitReposi
     fun setNote(s: String) = _state.update { it.copy(note = s) }
     fun submit(bankAccountId: Long) = viewModelScope.launch {
         val s = _state.value
-        val paise = (s.amount.replace(",", "").toDoubleOrNull()?.times(100))?.toLong() ?: return@launch
+        val paise = s.amount.toPaiseOrNull() ?: return@launch
         repository.addManualTransaction(s.selectedWalletId, bankAccountId, paise, s.type, s.note)
         _state.update { it.copy(isDone = true) }
     }
@@ -635,7 +635,7 @@ fun ManageWalletsScreen(bankAccountId: Long, onBack: () -> Unit, vm: ManageWalle
             confirmButton = {
                 TextButton(onClick = {
                     if (renameValue.isNotBlank()) vm.rename(wallet.id, renameValue.trim())
-                    val paise = (balanceValue.toDoubleOrNull()?.times(100))?.toLong()
+                    val paise = balanceValue.toPaiseOrNull()
                     if (paise != null) vm.adjustBalance(wallet.id, paise)
                     editingWallet = null
                 }) { Text("Save", color = BuckitTokens.Gold) }
@@ -689,8 +689,7 @@ fun ManageWalletsScreen(bankAccountId: Long, onBack: () -> Unit, vm: ManageWalle
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val paise =
-                            (newWalletBalance.toDoubleOrNull()?.times(100))?.toLong() ?: 0L
+                        val paise = newWalletBalance.toPaiseOrNull() ?: 0L
 
                         if (newWalletName.isNotBlank()) {
                             vm.addWallet(
@@ -729,30 +728,28 @@ fun ManageWalletsScreen(bankAccountId: Long, onBack: () -> Unit, vm: ManageWalle
 
 @HiltViewModel
 class ReconcileViewModel @Inject constructor(private val repository: BuckitRepository) : ViewModel() {
-
     private val _account = MutableStateFlow<BankAccount?>(null)
     val account = _account.asStateFlow()
-
     private val _allocated = MutableStateFlow(0L)
     val allocated = _allocated.asStateFlow()
+    private val _wallets = MutableStateFlow<List<Wallet>>(emptyList())
+    val wallets = _wallets.asStateFlow()
 
+    val selectedWalletId = MutableStateFlow(0L)
     val newBalance = MutableStateFlow("")
     val isDone = MutableStateFlow(false)
 
     fun init(bankAccountId: Long) = viewModelScope.launch {
         _account.value = repository.getAccount(bankAccountId)
         _allocated.value = repository.getTotalAllocated(bankAccountId)
+        _wallets.value = repository.getWallets(bankAccountId).first()
     }
 
     fun updateBalance(s: String) { newBalance.value = s }
 
-    fun reconcile(bankAccountId: Long, walletId: Long) = viewModelScope.launch {
-        val paise = (newBalance.value.replace(",", "").toDoubleOrNull()?.times(100))?.toLong() ?: return@launch
-        repository.updateAccountBalance(bankAccountId, paise)
-        val diff = paise - _allocated.value
-        if (diff != 0L) {
-            repository.updateWalletBalance(walletId, (repository.getWallet(walletId)?.balance ?: 0L) + diff)
-        }
+    fun reconcile(bankAccountId: Long) = viewModelScope.launch {
+        val paise = newBalance.value.toPaiseOrNull() ?: return@launch
+        repository.reconcile(bankAccountId, paise, selectedWalletId.value.takeIf { it > 0 })
         isDone.value = true
     }
 }
@@ -763,12 +760,16 @@ fun ReconcileScreen(bankAccountId: Long, onDone: () -> Unit, vm: ReconcileViewMo
     LaunchedEffect(bankAccountId) { vm.init(bankAccountId) }
     val account by vm.account.collectAsState()
     val allocated by vm.allocated.collectAsState()
+    val wallets by vm.wallets.collectAsState()
+    val selectedWalletId by vm.selectedWalletId.collectAsState()
     val newBalance by vm.newBalance.collectAsState()
     val isDone by vm.isDone.collectAsState()
     LaunchedEffect(isDone) { if (isDone) onDone() }
 
-    val newPaise = (newBalance.replace(",", "").toDoubleOrNull()?.times(100))?.toLong() ?: 0L
-    val diff = newPaise - allocated
+    var walletMenuExpanded by remember { mutableStateOf(false) }
+    val newPaise = newBalance.toPaiseOrNull()
+    val diff = if (newPaise != null) newPaise - allocated else 0L
+    val canSave = newPaise != null && (diff == 0L || selectedWalletId > 0)
 
     BuckitScaffold(title = "Reconcile balance", onBack = onDone) { padding ->
         Column(
@@ -792,14 +793,21 @@ fun ReconcileScreen(bankAccountId: Long, onDone: () -> Unit, vm: ReconcileViewMo
                     placeholder = "Enter current balance", prefix = "₹", keyboardType = KeyboardType.Decimal)
             }
 
-            if (newPaise > 0 && diff != 0L) {
+            if (newPaise != null && diff != 0L) {
                 Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .background(BuckitTokens.InkRaised).border(0.5.dp, BuckitTokens.InkBorder, RoundedCornerShape(12.dp)).padding(16.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Difference", style = MaterialTheme.typography.bodyMedium, color = BuckitTokens.TextSecondary)
-                        Text("${if (diff > 0) "+" else ""}${diff.toRupeeDisplay()}",
+                        Text(diff.toSignedRupeeDisplay(),
                             color = if (diff > 0) BuckitColors.credit else BuckitColors.debit,
                             fontWeight = FontWeight.W500)
+                    }
+                }
+                Column {
+                    Text("ALLOCATE DIFFERENCE TO", style = MaterialTheme.typography.labelLarge, color = BuckitTokens.TextTertiary)
+                    Spacer(Modifier.height(10.dp))
+                    WalletDropdown(wallets, selectedWalletId, walletMenuExpanded, { walletMenuExpanded = it }) {
+                        vm.selectedWalletId.value = it
                     }
                 }
             }
@@ -807,13 +815,13 @@ fun ReconcileScreen(bankAccountId: Long, onDone: () -> Unit, vm: ReconcileViewMo
             Spacer(Modifier.weight(1f))
             Box(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(if (newBalance.isNotBlank()) BuckitTokens.Gold else BuckitTokens.InkBorder)
-                    .clickable(enabled = newBalance.isNotBlank()) { vm.reconcile(bankAccountId, 0L) }
+                    .background(if (canSave) BuckitTokens.Gold else BuckitTokens.InkBorder)
+                    .clickable(enabled = canSave) { vm.reconcile(bankAccountId) }
                     .padding(vertical = 18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text("Update balance", style = MaterialTheme.typography.titleMedium,
-                    color = if (newBalance.isNotBlank()) BuckitTokens.Ink else BuckitTokens.TextTertiary,
+                    color = if (canSave) BuckitTokens.Ink else BuckitTokens.TextTertiary,
                     fontWeight = FontWeight.W600)
             }
             Spacer(Modifier.height(24.dp))
@@ -841,7 +849,7 @@ class TransferViewModel @Inject constructor(private val repository: BuckitReposi
     fun init(id: Long) { bankIdFlow.value = id }
 
     fun transfer() = viewModelScope.launch {
-        val paise = (amount.value.replace(",", "").toDoubleOrNull()?.times(100))?.toLong() ?: return@launch
+        val paise = amount.value.toPaiseOrNull() ?: return@launch
         repository.transferBetweenWallets(fromWalletId.value, toWalletId.value, paise)
         isDone.value = true
     }

@@ -36,6 +36,8 @@ import androidx.compose.ui.draw.*
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 
+import android.util.Log
+
 private val txFormatter = DateTimeFormatter.ofPattern("d MMM, h:mm a")
 
 // ─── Shared scaffold ──────────────────────────────────────────────────────────
@@ -98,6 +100,10 @@ class WalletDetailViewModel @Inject constructor(private val repository: BuckitRe
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun init(id: Long) { walletIdFlow.value = id }
+
+    fun updateNote(txId: Long, note: String) = viewModelScope.launch {
+        repository.updateTransactionNote(txId, note.trim())
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,6 +116,7 @@ fun WalletDetailScreen(
     LaunchedEffect(walletId) { vm.init(walletId) }
     val wallet by vm.wallet.collectAsState()
     val txList by vm.transactions.collectAsState()
+    var editingTx by remember { mutableStateOf<Transaction?>(null) }
 
     BuckitScaffold(title = wallet?.name ?: "Wallet", onBack = onBack) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp)) {
@@ -142,11 +149,18 @@ fun WalletDetailScreen(
                 }
             } else {
                 items(txList) { tx ->
-                    TransactionRow(tx = tx)
+                    TransactionRow(tx = tx, onClick = { editingTx = tx })
                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(BuckitTokens.InkBorder))
                 }
             }
         }
+    }
+    editingTx?.let { tx ->
+        EditNoteDialog(
+            tx = tx,
+            onSave = { vm.updateNote(tx.id, it); editingTx = null },
+            onDismiss = { editingTx = null }
+        )
     }
 }
 
@@ -170,6 +184,10 @@ class HistoryViewModel @Inject constructor(private val repository: BuckitReposit
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun init(id: Long) { bankIdFlow.value = id }
+
+    fun updateNote(txId: Long, note: String) = viewModelScope.launch {
+        repository.updateTransactionNote(txId, note.trim())
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,6 +200,7 @@ fun TransactionHistoryScreen(
     LaunchedEffect(bankAccountId) { vm.init(bankAccountId) }
     val txList by vm.transactions.collectAsState()
     val typeFilter by vm.typeFilter.collectAsState()
+    var editingTx by remember { mutableStateOf<Transaction?>(null) }
 
     BuckitScaffold(title = "History", onBack = onBack) { padding ->
         Column(
@@ -234,7 +253,7 @@ fun TransactionHistoryScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
                 ) {
                     items(txList) { tx ->
-                        TransactionRow(tx = tx)
+                        TransactionRow(tx = tx, onClick = { editingTx = tx })
                         Box(
                             Modifier
                                 .fillMaxWidth()
@@ -247,6 +266,51 @@ fun TransactionHistoryScreen(
             }
         }
     }
+    editingTx?.let { tx ->
+        EditNoteDialog(
+            tx = tx,
+            onSave = { vm.updateNote(tx.id, it); editingTx = null },
+            onDismiss = { editingTx = null }
+        )
+    }
+}
+
+@Composable
+fun EditNoteDialog(
+    tx: Transaction,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var note by remember(tx.id) { mutableStateOf(tx.note) }
+    val sign = if (tx.type == TransactionType.DEBIT) "−" else "+"
+
+    LaunchedEffect(tx.id) { Log.i("BuckitHistory", "Edit dialog opened for tx=${tx.id}") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BuckitTokens.InkHigher,
+        title = { Text("What was this for?", color = BuckitTokens.TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "$sign${tx.amount.toRupeeDisplay()} · ${tx.timestamp.format(txFormatter)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BuckitTokens.TextSecondary
+                )
+                BuckitTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    placeholder = "e.g. Electricity bill"
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(note) }) { Text("Save", color = BuckitTokens.Gold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = BuckitTokens.TextSecondary) }
+        }
+    )
 }
 
 @Composable
@@ -272,7 +336,7 @@ fun BuckitFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun TransactionRow(tx: Transaction, walletName: String? = null) {
+fun TransactionRow(tx: Transaction, walletName: String? = null, onClick: (() -> Unit)? = null) {
     val isDebit = tx.type == TransactionType.DEBIT
     val amountColor = if (isDebit) BuckitTokens.Debit else BuckitTokens.Credit
     val amountPrefix = if (isDebit) "−" else "+"
@@ -280,6 +344,7 @@ fun TransactionRow(tx: Transaction, walletName: String? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
             .padding(vertical = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically

@@ -131,6 +131,11 @@ class BuckitRepository @Inject constructor(
         pendingTransactionDao.deleteById(pending.id)
     }
 
+    suspend fun updateTransactionNote(id: Long, note: String) {
+        transactionDao.updateNote(id, note)
+        Log.i("BuckitRepo", "Updated note for tx=$id -> '$note'")
+    }
+
     /** Add a manual transaction directly to a wallet */
     suspend fun addManualTransaction(
         walletId: Long,

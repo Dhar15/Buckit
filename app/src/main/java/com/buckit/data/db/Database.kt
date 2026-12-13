@@ -131,6 +131,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE walletId = :walletId ORDER BY timestamp DESC")
     fun getForWallet(walletId: Long): Flow<List<TransactionEntity>>
 
+    @Query("UPDATE transactions SET note = :note WHERE id = :id")
+    suspend fun updateNote(id: Long, note: String)
+
     @Query("""
         SELECT * FROM transactions 
         WHERE bankAccountId = :bankAccountId

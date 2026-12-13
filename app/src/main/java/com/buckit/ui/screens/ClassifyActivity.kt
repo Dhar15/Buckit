@@ -41,6 +41,7 @@ import androidx.compose.foundation.*
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import com.buckit.MainActivity
+import android.util.Log
 
 // ─── ViewModel ────────────────────────────────────────────────────────────────
 
@@ -76,6 +77,7 @@ class ClassifyViewModel @Inject constructor(private val repository: BuckitReposi
     }
 
     fun skip() = viewModelScope.launch {
+        Log.i("BuckitClassify", "Skipped pending=${_state.value.pending?.id}, kept for later")
         _state.update { it.copy(isDone = true) }
     }
 }
